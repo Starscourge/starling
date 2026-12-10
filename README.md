@@ -168,14 +168,14 @@ WSL2, with OCaml 4.14 and no flambda:
 
 | Program | Time |
 |---|---|
-| `fib 32`, about 7 million calls | 211 ms |
-| Tail-recursive loop, 10 million iterations | 310 ms |
-| `map`, `filter` and `sum` over 1 million elements | 377 ms |
-| Sort 200,000 integers | 936 ms |
-| 9-queens, all solutions | 59 ms |
+| `fib 32`, about 7 million calls | 199 ms |
+| Tail-recursive loop, 10 million iterations | 292 ms |
+| `map`, `filter` and `sum` over 1 million elements | 354 ms |
+| Sort 200,000 integers | 885 ms |
+| 9-queens, all solutions | 57 ms |
 
-For scale, the same `fib 32` takes 157 ms on CPython 3.12 ([`bench/fib.py`](bench/fib.py)), so
-Starling is about 1.3 times slower on call-heavy code. The main cost is OCaml's GC write barrier,
+For scale, the same `fib 32` takes 142 ms on CPython 3.12 ([`bench/fib.py`](bench/fib.py)), so
+Starling is about 1.4 times slower on call-heavy code. The main cost is OCaml's GC write barrier,
 which runs on every write to the VM's stack, and [`docs/design.md`](docs/design.md#performance)
 has the measurements behind that.
 
@@ -185,10 +185,10 @@ win at printing:
 
 | Operation | Bigint | Zarith |
 |---|---|---|
-| 2000! by repeated multiplication | 2.8 ms | 0.2 ms |
-| Square a 77,000-digit number | 32 ms | 0.4 ms |
-| Divide 154,000 digits by 77,000 digits | 498 ms | 1.1 ms |
-| Print a 154,000-digit number | 1.5 ms | 3.9 ms |
+| 2000! by repeated multiplication | 2.7 ms | 0.2 ms |
+| Square a 77,000-digit number | 29 ms | 0.3 ms |
+| Divide 154,000 digits by 77,000 digits | 454 ms | 1.0 ms |
+| Print a 154,000-digit number | 1.2 ms | 3.7 ms |
 
 ## Limitations
 

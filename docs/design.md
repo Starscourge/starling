@@ -220,8 +220,9 @@ integers without boxing, using `Obj.magic`, would only have saved about 0.3 ns p
 justify giving up type safety.
 
 So the useful optimization was fewer writes. Instructions like `SubLocalInt` and `JumpUnlessLocalInt` do the
-work of three or four plain instructions, reading a local directly. That took `fib 32` from 385 ms to
-207 ms and a 10-million-iteration loop from 535 ms to 307 ms.
+work of three or four plain instructions, reading a local directly. That took `fib 32` from 347 ms to
+199 ms and a 10-million-iteration loop from 542 ms to 292 ms, measured with the same benchmark program
+as the README's table.
 
 A substantially faster VM would need a stack the GC doesn't treat as an ordinary heap object, which means C
 stubs and a custom root-scanning hook. That was out of scope here.
