@@ -131,7 +131,14 @@ let test_definition_order_and_sccs () =
   has_type "a" "(-> a a)" program;
   has_type "b" "(-> a a)" program;
   (* Top-level expressions see definitions that come later in the file. *)
-  accepted "(print (f 1)) (define (f x) x)"
+  accepted "(print (f 1)) (define (f x) x)";
+  (* A nullary constructor in a pattern binds nothing, so the body's [red] below is the global
+     defined after it, and [f] must be checked after that global. *)
+  let shadowed body =
+    "(type color red green)\n(define (f c) (match c (red " ^ body ^ ") (green 0)))\n"
+  in
+  has_type "f" "(-> color int)" (shadowed "red" ^ "(define red 42)");
+  has_type "f" "(-> color int)" (shadowed "(red 1)" ^ "(define (red x) x)")
 
 let test_data_types () =
   let tree = "(type (tree a) (leaf) (node (tree a) a (tree a)))\n" in
@@ -178,6 +185,9 @@ let test_signatures () =
   rejected "more than one signature"
     "(sig f (-> int int)) (sig f (-> int int)) (define (f x) x)";
   rejected "unknown type 'itn'" "(sig f (-> itn int)) (define (f x) x)";
+  (* A variable unrelated to the signature must not be printed with the signature's letter. *)
+  rejected "expected (-> a int), found (-> a (list b))"
+    "(sig f (-> a int)) (define (f x) (let ((y (error \"no\"))) (list y)))";
   (* Polymorphic recursion needs the signature: this calls itself at a bigger type each time,
      which plain inference cannot accept. *)
   let nested_body =

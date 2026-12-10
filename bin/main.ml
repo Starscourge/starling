@@ -9,7 +9,8 @@ let usage =
   \  starling check FILE    type-check a program and print each definition's type\n\
   \  starling disasm FILE   print a program's bytecode without running it\n\
   \  starling repl          start an interactive session\n\
-  \  starling --version     print the version\n"
+  \  starling --version     print the version (also -v)\n\
+  \  starling --help        print this message (also -h)\n"
 
 let repl_help =
   "Enter an expression or definition. Input can span several lines.\n\n\
@@ -71,33 +72,50 @@ let disassemble_file path =
 
 let repl_source text : Diagnostic.source = { name = "<repl>"; text }
 
+(* Printing a result happens outside the VM, so a value too deeply nested to print needs its
+   own message here rather than the compiler's. *)
 let print_outcome (outcome : Driver.outcome) =
   List.iter print_definition outcome.definitions;
   match (outcome.value, outcome.value_type) with
   | Bytecode.Unit, _ | _, None -> ()
-  | value, Some scheme ->
-      Printf.printf "%s : %s\n" (Value.repr value) (Types.scheme_to_string scheme)
+  | value, Some scheme -> (
+      match Value.repr value with
+      | text -> Printf.printf "%s : %s\n" text (Types.scheme_to_string scheme)
+      | exception Stack_overflow ->
+          flush stdout;
+          prerr_string "starling: the result is too deeply nested to print\n";
+          flush stderr)
 
 let starts_with ~prefix s =
   String.length s >= String.length prefix
   && String.sub s 0 (String.length prefix) = prefix
 
-let command_argument ~command line =
-  String.trim
-    (String.sub line (String.length command) (String.length line - String.length command))
+(* Splits ":type (f x)" into the command name ":type" and its argument "(f x)". The name ends at
+   the first space, so ":types" is a different, unknown command. *)
+let split_command text =
+  let n = String.length text in
+  let rec name_end i =
+    if i < n && not (List.mem text.[i] [ ' '; '\t'; '\n'; '\r' ]) then name_end (i + 1)
+    else i
+  in
+  let i = name_end 0 in
+  (String.sub text 0 i, String.trim (String.sub text i (n - i)))
+
+let run_command session text =
+  match split_command text with
+  | ":help", "" -> print_string repl_help
+  | ((":type" | ":disasm") as command), "" -> Printf.printf "usage: %s EXPR\n" command
+  | ":type", argument ->
+      print_endline
+        (Types.scheme_to_string (Driver.type_of session (repl_source argument)))
+  | ":disasm", argument ->
+      print_string (Driver.disassemble session (repl_source argument))
+  | _ -> Printf.printf "unknown command %s (try :help)\n" text
 
 let handle_line session line =
   let trimmed = String.trim line in
   try
-    if trimmed = ":help" then print_string repl_help
-    else if starts_with ~prefix:":type" trimmed then
-      let text = command_argument ~command:":type" trimmed in
-      print_endline (Types.scheme_to_string (Driver.type_of session (repl_source text)))
-    else if starts_with ~prefix:":disasm" trimmed then
-      let text = command_argument ~command:":disasm" trimmed in
-      print_string (Driver.disassemble session (repl_source text))
-    else if starts_with ~prefix:":" trimmed then
-      Printf.printf "unknown command %s (try :help)\n" trimmed
+    if starts_with ~prefix:":" trimmed then run_command session trimmed
     else print_outcome (Driver.eval session (repl_source line))
   with
   | Diagnostic.Error diagnostic -> report_diagnostic diagnostic

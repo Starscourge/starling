@@ -84,12 +84,24 @@ let ctor_cons = List.nth dt_list.ctors 1
 let var_name n =
   if n < 26 then String.make 1 (Char.chr (Char.code 'a' + n)) else "t" ^ string_of_int n
 
-let printer () =
+let rec rigid_names t acc =
+  match repr t with
+  | TRigid (_, name) -> name :: acc
+  | TCon (_, args) -> List.fold_left (fun acc t -> rigid_names t acc) acc args
+  | TFun (params, result) ->
+      List.fold_left (fun acc t -> rigid_names t acc) (rigid_names result acc) params
+  | TVar _ | TGen _ -> acc
+
+(* Variables from a signature keep their written names, so the letters given to other
+   variables skip those names. Otherwise an unrelated variable could print as [a] next to the
+   signature's [a] and look like the same type. *)
+let printer types =
+  let taken = List.fold_left (fun acc t -> rigid_names t acc) [] types in
   let vars = ref [] and gens = ref [] and count = ref 0 in
-  let fresh_name () =
+  let rec fresh_name () =
     let name = var_name !count in
     incr count;
-    name
+    if List.mem name taken then fresh_name () else name
   in
   let name_var r =
     match List.assq_opt r !vars with
@@ -123,5 +135,5 @@ let printer () =
   in
   go
 
-let to_string t = printer () t
+let to_string t = printer [ t ] t
 let scheme_to_string { body; _ } = to_string body

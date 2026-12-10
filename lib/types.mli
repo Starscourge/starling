@@ -66,9 +66,11 @@ val ctor_cons : ctor
 
 (** {1 Printing} *)
 
-val printer : unit -> ty -> string
-(** [printer ()] returns a function that names variables [a], [b], and so on, consistently
-    across every type it prints. Create one per message. *)
+val printer : ty list -> ty -> string
+(** [printer types] returns a function that names variables [a], [b], and so on,
+    consistently across every type it prints. Create one per message, passing every type
+    the message will print, so that new names avoid the names of signature variables in
+    any of them. *)
 
 val to_string : ty -> string
 val scheme_to_string : scheme -> string

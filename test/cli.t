@@ -85,7 +85,8 @@ Bad usage and missing files exit with 2:
     starling check FILE    type-check a program and print each definition's type
     starling disasm FILE   print a program's bytecode without running it
     starling repl          start an interactive session
-    starling --version     print the version
+    starling --version     print the version (also -v)
+    starling --help        print this message (also -h)
   [2]
 
   $ starling run missing.sl
@@ -112,6 +113,8 @@ form is unfinished, and carries on after errors:
   > (inc 1)
   > :disasm 1
   > :nonsense
+  > :types 1
+  > :disasm
   > :help
   > :quit
   > (print "not reached")
@@ -138,6 +141,8 @@ form is unfinished, and carries on after errors:
        1  Return
   
   > unknown command :nonsense (try :help)
+  > unknown command :types 1 (try :help)
+  > usage: :disasm EXPR
   > Enter an expression or definition. Input can span several lines.
   
     :type EXPR     show the type of an expression without running it

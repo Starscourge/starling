@@ -148,13 +148,13 @@ let rigid_note t1 t2 =
 let expect span ~expected ~found =
   try unify expected found with
   | Mismatch (t1, t2) ->
-      let show = printer () in
+      let show = printer [ expected; found ] in
       let expected = show expected in
       let found = show found in
       Diagnostic.errorf span ~notes:(rigid_note t1 t2)
         "type mismatch: expected %s, found %s" expected found
   | Occurs (var, ty) ->
-      let show = printer () in
+      let show = printer [ var; ty ] in
       let var = show var in
       Diagnostic.errorf span "infinite type: %s would have to contain itself in %s" var
         (show ty)
@@ -232,6 +232,11 @@ let suggestion env name =
 
 (* Patterns *)
 
+(* A bare name in a pattern is a nullary constructor if one with that name is in scope, and a
+   new variable otherwise. *)
+let nullary_ctor ctors name =
+  match SMap.find_opt name ctors with Some c when c.fields = [] -> Some c | _ -> None
+
 let rec infer_pattern env bound expected (p : Syntax.pattern) : Typed.pattern =
   let span = p.pat_span in
   match p.pat with
@@ -243,9 +248,9 @@ let rec infer_pattern env bound expected (p : Syntax.pattern) : Typed.pattern =
       expect span ~expected ~found:t_string;
       PStr s
   | PIdent name -> (
-      match SMap.find_opt name env.ctors with
-      | Some c when c.fields = [] -> infer_ctor_pattern env bound expected span c []
-      | _ ->
+      match nullary_ctor env.ctors name with
+      | Some c -> infer_ctor_pattern env bound expected span c []
+      | None ->
           if List.mem_assoc name !bound then
             Diagnostic.errorf span "'%s' is bound more than once in this pattern" name;
           bound := (name, expected) :: !bound;
@@ -443,44 +448,42 @@ and infer_match env (e : Syntax.expr) scrutinee clauses =
 
 (* Top level: dependency analysis *)
 
-(* The free variables of an expression. A nullary constructor in a pattern counts as a binder
-   here, which is harmless: it can only hide a dependency on a global of the same name, and
-   that global isn't what the pattern refers to anyway. *)
-let rec free_vars bound (e : Syntax.expr) acc =
-  let params_of = List.map (fun (b : Syntax.binder) -> b.name) in
-  let extend names = SSet.union bound (SSet.of_list names) in
-  match e.desc with
-  | Int _ | Str _ | Bool _ | Unit -> acc
-  | Var name -> if SSet.mem name bound then acc else SSet.add name acc
-  | ListLit items | Seq items ->
-      List.fold_left (fun acc item -> free_vars bound item acc) acc items
-  | Lambda (params, body) -> free_vars (extend (params_of params)) body acc
-  | App (f, args) ->
-      List.fold_left (fun acc arg -> free_vars bound arg acc) (free_vars bound f acc) args
-  | If (a, b, c) -> free_vars bound a (free_vars bound b (free_vars bound c acc))
-  | Let (bindings, body) ->
-      let acc =
-        List.fold_left (fun acc (_, rhs) -> free_vars bound rhs acc) acc bindings
-      in
-      free_vars (extend (params_of (List.map fst bindings))) body acc
-  | LetRec (bindings, body) ->
-      let inner = extend (params_of (List.map fst bindings)) in
-      let acc =
-        List.fold_left (fun acc (_, rhs) -> free_vars inner rhs acc) acc bindings
-      in
-      free_vars inner body acc
-  | Match (scrutinee, clauses) ->
-      let acc = free_vars bound scrutinee acc in
-      List.fold_left
-        (fun acc (p, body) -> free_vars (extend (pattern_vars p [])) body acc)
-        acc clauses
-  | The (_, inner) -> free_vars bound inner acc
-
-and pattern_vars (p : Syntax.pattern) acc =
-  match p.pat with
-  | PWild | PInt _ | PStr _ -> acc
-  | PIdent name -> name :: acc
-  | PCtor (_, args) -> List.fold_left (fun acc arg -> pattern_vars arg acc) acc args
+(* The free variables of an expression. Patterns must be read the way [infer_pattern] reads
+   them: a nullary constructor binds nothing, so in [(match c (red red))] the body's [red] is
+   still a reference to any global named [red], and a dependency on it. *)
+let free_vars ctors =
+  let rec go bound (e : Syntax.expr) acc =
+    let params_of = List.map (fun (b : Syntax.binder) -> b.name) in
+    let extend names = SSet.union bound (SSet.of_list names) in
+    match e.desc with
+    | Int _ | Str _ | Bool _ | Unit -> acc
+    | Var name -> if SSet.mem name bound then acc else SSet.add name acc
+    | ListLit items | Seq items ->
+        List.fold_left (fun acc item -> go bound item acc) acc items
+    | Lambda (params, body) -> go (extend (params_of params)) body acc
+    | App (f, args) ->
+        List.fold_left (fun acc arg -> go bound arg acc) (go bound f acc) args
+    | If (a, b, c) -> go bound a (go bound b (go bound c acc))
+    | Let (bindings, body) ->
+        let acc = List.fold_left (fun acc (_, rhs) -> go bound rhs acc) acc bindings in
+        go (extend (params_of (List.map fst bindings))) body acc
+    | LetRec (bindings, body) ->
+        let inner = extend (params_of (List.map fst bindings)) in
+        let acc = List.fold_left (fun acc (_, rhs) -> go inner rhs acc) acc bindings in
+        go inner body acc
+    | Match (scrutinee, clauses) ->
+        let acc = go bound scrutinee acc in
+        List.fold_left
+          (fun acc (p, body) -> go (extend (pattern_vars p [])) body acc)
+          acc clauses
+    | The (_, inner) -> go bound inner acc
+  and pattern_vars (p : Syntax.pattern) acc =
+    match p.pat with
+    | PWild | PInt _ | PStr _ -> acc
+    | PIdent name -> if Option.is_some (nullary_ctor ctors name) then acc else name :: acc
+    | PCtor (_, args) -> List.fold_left (fun acc arg -> pattern_vars arg acc) acc args
+  in
+  go
 
 (* Tarjan's algorithm. Components come out dependencies-first, which is the order to check
    them in. Grouping this way keeps definitions as polymorphic as possible: a function is
@@ -610,7 +613,7 @@ let check_definitions env defines signatures =
         match Hashtbl.find_opt positions name with
         | Some w when not (SMap.mem name signatures) -> w :: acc
         | _ -> acc)
-      (free_vars SSet.empty rhs SSet.empty)
+      (free_vars env.ctors SSet.empty rhs SSet.empty)
       []
   in
   let components = strongly_connected_components (Array.length defines) successors in
